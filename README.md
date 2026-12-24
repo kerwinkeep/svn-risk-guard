@@ -1,4 +1,4 @@
-# SVN Risk Guard 4.2.1
+# SVN Risk Guard 4.2.2
 
 Windows 64 位本地 SVN 多工作副本监控与 AI 风险审计工具。TortoiseSVN 提交成功后通过 Hook 即时入队，命令行、Android Studio 等其他客户端的提交由服务端项目日志轮询发现。提交发现与后台审计相互独立；启用 AI 后自动发送提交 Diff 至配置的模型接口，并为有风险的提交生成 HTML 审计报告与桌面预警。
 

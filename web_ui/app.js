@@ -1812,32 +1812,61 @@
     }
   }
 
+  function syncTitlebarUpdateButtons() {
+    const pill = document.getElementById("btn-update-pill");
+    const checkBtn = document.getElementById("btn-tb-check-update");
+    const checkIc = document.getElementById("tb-check-ic");
+    const checkText = document.getElementById("tb-check-text");
+    if (!pill || !checkBtn) return;
+
+    if (MODE === "wizard") {
+      pill.classList.add("hidden");
+      checkBtn.classList.add("hidden");
+      return;
+    }
+
+    const hasUpdate = Boolean(state.updateInfo && state.updateInfo.ok && state.updateInfo.has_update);
+    if (hasUpdate) {
+      document.getElementById("tb-update-text").textContent = `发现新版本 v${state.updateInfo.latest_version} · 立即更新`;
+      pill.classList.remove("hidden");
+      checkBtn.classList.add("hidden");
+    } else {
+      pill.classList.add("hidden");
+      checkBtn.classList.remove("hidden");
+      checkBtn.disabled = state.checkingUpdate;
+      if (checkIc) checkIc.classList.toggle("spin", state.checkingUpdate);
+      if (checkText) checkText.textContent = state.checkingUpdate ? "检查中…" : "检查更新";
+    }
+  }
+
   async function checkUpdateFromGitHub(silent = false) {
     const upd = state.config?.updates || {};
     const repo = (upd.github_repo || "").trim();
     if (!repo) {
-      if (!silent) toast("请先填写 GitHub 仓库（如 owner/repo）", "warning");
+      if (!silent) {
+        selectPage("system");
+        toast("请先填写 GitHub 仓库（如 owner/repo）", "warning");
+      }
       return;
     }
     if (state.checkingUpdate) return;
     state.checkingUpdate = true;
+    syncTitlebarUpdateButtons();
     if (state.page === "system") renderStage();
     try {
       const res = await api("/api/update/check", { body: { github_repo: repo } });
       state.updateInfo = res.data;
-      const pill = document.getElementById("btn-update-pill");
       if (res.data.ok && res.data.has_update) {
-        document.getElementById("tb-update-text").textContent = `发现新版本 v${res.data.latest_version} · 立即更新`;
-        pill.classList.remove("hidden");
-        if (!silent) toast(`发现新版本 v${res.data.latest_version}`, "success");
-      } else {
-        pill.classList.add("hidden");
         if (!silent) {
-          toast(res.data.ok ? `当前已是最新版本 v${VERSION}` : (res.data.error || "检查更新失败"), res.data.ok ? "info" : "warning");
+          selectPage("system");
+          toast(`发现新版本 v${res.data.latest_version}，可一键在线升级`, "success");
         }
+      } else if (!silent) {
+        toast(res.data.ok ? `当前已是最新版本 v${VERSION}` : (res.data.error || "检查更新失败"), res.data.ok ? "info" : "warning");
       }
     } finally {
       state.checkingUpdate = false;
+      syncTitlebarUpdateButtons();
       if (state.page === "system") renderStage();
     }
   }
@@ -2033,6 +2062,8 @@
     document.getElementById("btn-save-main").onclick = () => saveAllConfig(false);
     document.getElementById("btn-dirty-save").onclick = () => saveAllConfig(false);
     document.getElementById("btn-update-pill").onclick = () => selectPage("system");
+    document.getElementById("btn-tb-check-update").onclick = () => checkUpdateFromGitHub(false);
+    syncTitlebarUpdateButtons();
     window.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();

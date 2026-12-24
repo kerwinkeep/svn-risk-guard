@@ -239,6 +239,38 @@ input, textarea, pre, code, .selectable {
   transition: all 0.16s ease;
 }
 .tb-update-btn:hover { filter: brightness(1.12); transform: translateY(-0.5px); }
+.tb-check-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+.tb-check-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-1);
+}
+.tb-check-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.tb-check-ic {
+  display: inline-flex;
+  align-items: center;
+}
+.tb-check-ic .ic {
+  width: 12px;
+  height: 12px;
+}
 .dot-emerald {
   width: 6px;
   height: 6px;

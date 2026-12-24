@@ -1,8 +1,8 @@
-# SVN Risk Guard 4.2.1 — Windows Setup & Upgrade Guide
+# SVN Risk Guard 4.2.2 — Windows Setup & Upgrade Guide
 
 ## 1. First-Time Install (Auto Environment Setup)
 
-1. Extract `SVN-Risk-Guard-4.2.1-Windows.zip` into a permanent writable folder (e.g., `D:\Tools`; the archive includes the top-level `SVN Risk Guard` folder automatically).
+1. Extract `SVN-Risk-Guard-4.2.2-Windows.zip` into a permanent writable folder (e.g., `D:\Tools`; the archive includes the top-level `SVN Risk Guard` folder automatically).
 2. Double-click **`一键安装.bat`** (`install.bat`). It automatically checks and offers to install/upgrade missing prerequisites via `winget` / official installers:
    - Python 3.11+
    - `pywin32` (with automatic mirror retry)
