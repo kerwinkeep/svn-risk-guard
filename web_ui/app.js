@@ -535,6 +535,38 @@
     }
   }
 
+  function buildWatchSyncBadge(active) {
+    if (!active) return `<span class="badge badge-muted">等待首次同步</span>`;
+    const st = state.watchStates[active.id] || {};
+    const boundPath = active.path || st.path || "";
+    if (st.error) {
+      return `<span class="badge badge-medium">上次连接失败 · 将自动重试</span>`;
+    }
+    if (boundPath && typeof st.local === "number" && typeof st.revision === "number") {
+      if (st.local >= st.revision) {
+        const tip = st.local > st.revision
+          ? `工作副本 BASE r${st.local}，已同步至该项目最新提交 r${st.revision}`
+          : `本地工作副本已与远端最新提交 r${st.revision} 保持一致`;
+        return `<span class="badge badge-none mono" title="${esc(tip)}">已同步 · 本地 r${st.revision} / 远端 r${st.revision}</span>`;
+      }
+      const tip = `本地工作副本 BASE r${st.local}，远端有未拉取的新提交至 r${st.revision}`;
+      return `<span class="badge badge-medium mono" title="${esc(tip)}">有未拉取 · 本地 r${st.local} / 远端 r${st.revision}</span>`;
+    }
+    if (typeof st.revision === "number") {
+      return `<span class="badge badge-info mono">远端已检查至 r${st.revision}</span>`;
+    }
+    return `<span class="badge badge-muted">等待首次同步</span>`;
+  }
+
+  function updateWatchSyncBadgeLive() {
+    if (state.page !== "watch") return;
+    const el = document.getElementById("w-sync-badge");
+    if (!el) return;
+    const rules = state.config?.commit_watches || [];
+    const active = rules[state.selectedWatch] || null;
+    el.innerHTML = buildWatchSyncBadge(active);
+  }
+
   async function pollStatus() {
     try {
       const res = await api("/api/status");
@@ -544,6 +576,7 @@
         state.repos = res.data.repos || [];
         renderServiceCard();
         renderNav();
+        updateWatchSyncBadgeLive();
       }
     } catch {}
   }
@@ -835,15 +868,7 @@
     const active = rules[state.selectedWatch] || null;
     const st = active ? (state.watchStates[active.id] || {}) : {};
     const boundPath = active ? (active.path || st.path || "") : "";
-
-    let syncBadge = `<span class="badge badge-muted">等待首次同步</span>`;
-    if (st.error) {
-      syncBadge = `<span class="badge badge-medium">上次连接失败 · 将自动重试</span>`;
-    } else if (boundPath && typeof st.local === "number") {
-      syncBadge = `<span class="badge badge-none mono">本地 r${st.local} / 远端 r${st.revision}</span>`;
-    } else if (typeof st.revision === "number") {
-      syncBadge = `<span class="badge badge-info mono">远端已检查至 r${st.revision}</span>`;
-    }
+    const syncBadge = buildWatchSyncBadge(active);
 
     return `
       <div class="page-header">
@@ -874,7 +899,7 @@
             <div class="card-hd">
               <div>
                 <div class="card-title">${esc(watchShortLabel(active.url))}</div>
-                <div class="card-sub" style="margin-top:4px;">${syncBadge}</div>
+                <div class="card-sub" id="w-sync-badge" style="margin-top:4px;">${syncBadge}</div>
               </div>
               <div style="display:flex;align-items:center;gap:9px;">
                 <span style="font-size:12px;color:var(--text-2);">${active.enabled ? "已启用" : "已暂停"}</span>

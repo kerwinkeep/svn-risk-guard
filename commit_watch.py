@@ -78,18 +78,48 @@ def history(listener, url, previous=None, limit=1, revision=None):
              " ".join((e.findtext("msg") or "").split())) for e in root.findall("logentry")]
 
 
-def working_copy(listener, path):
-    """Use the selected directory BASE, never the last-changed or highest file revision."""
+def working_copy_details(listener, path):
+    """Return (url, base_revision, depth) for a working copy directory, or None."""
     if not path or not Path(path).is_dir():
         return None
     xml = listener._run_svn_cmd(["info", "--xml", "."], path)
     try:
         entry = ET.fromstring(xml or "").find("entry")
         if entry is not None and entry.get("kind") == "dir":
-            return entry.findtext("url", "").rstrip("/"), int(entry.attrib["revision"])
+            depth = (entry.findtext("wc-info/depth") or "infinity").strip()
+            return entry.findtext("url", "").rstrip("/"), int(entry.attrib["revision"]), depth
     except (ET.ParseError, KeyError, ValueError):
         pass
     return None
+
+
+def working_copy(listener, path):
+    """Use the selected directory BASE, never the last-changed or highest file revision."""
+    details = working_copy_details(listener, path)
+    return (details[0], details[1]) if details else None
+
+
+def working_copy_up_to_date(listener, path, remote_revision):
+    """Return True only when a full-depth working copy has zero unpulled server changes at >= remote_revision."""
+    if not path or not Path(path).is_dir() or not remote_revision:
+        return False
+    xml = listener._run_svn_cmd(["status", "--xml", "-u", "--ignore-externals", "."], path)
+    if not xml:
+        return False
+    try:
+        root = ET.fromstring(xml)
+        target = root.find("target")
+        against = target.find("against") if target is not None else None
+        if against is None or int(against.attrib["revision"]) < int(remote_revision):
+            return False
+        for repos_status in target.findall(".//repos-status"):
+            item = (repos_status.get("item") or "none").strip()
+            props = (repos_status.get("props") or "none").strip()
+            if item != "none" or props != "none":
+                return False
+        return True
+    except (ET.ParseError, KeyError, ValueError):
+        return False
 
 
 class CommitWatch:
@@ -118,9 +148,15 @@ class CommitWatch:
                 rule = dict(rule, path=paths[0])
             yield rule
 
-    def local_revision(self, rule):
-        info = working_copy(self.listener, rule.get("path"))
-        return info[1] if info and info[0] == rule["url"] else None
+    def local_revision(self, rule, remote_revision=None):
+        details = working_copy_details(self.listener, rule.get("path"))
+        if not details or details[0] != rule["url"]:
+            return None
+        _, base_rev, depth = details
+        if (remote_revision is not None and base_rev < remote_revision and depth == "infinity"
+                and working_copy_up_to_date(self.listener, rule.get("path"), remote_revision)):
+            return remote_revision
+        return base_rev
 
     def scan(self, rule):
         url = rule["url"]
@@ -142,7 +178,7 @@ class CommitWatch:
 
     def notify(self, rule, state, entries):
         key = rule["id"]
-        local = self.local_revision(rule)
+        local = self.local_revision(rule, remote_revision=state.get("revision"))
         now = time.time()
         if local is not None:
             if local > state.get("local", local):

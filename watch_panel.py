@@ -213,9 +213,13 @@ class WatchPanel:
         if state.get("error"):
             hint = "上次连接失败，将自动重试。请检查仓库地址和 SVN 登录状态。"
             hint_color = ui.WARNING
-        elif path and "local" in state:
-            hint = f"上次核对  ·  本地 BASE r{state['local']}  /  远端最新 r{state['revision']}"
-            hint_color = ui.SUCCESS
+        elif path and "local" in state and "revision" in state:
+            if state["local"] >= state["revision"]:
+                hint = f"已同步  ·  本地 r{state['revision']}  /  远端 r{state['revision']}"
+                hint_color = ui.SUCCESS
+            else:
+                hint = f"有未拉取  ·  本地 r{state['local']}  /  远端 r{state['revision']}"
+                hint_color = ui.WARNING
         elif path and "revision" in state:
             hint = "未能核对工作副本版本，暂按时间窗口合并提醒。"
             hint_color = ui.WARNING

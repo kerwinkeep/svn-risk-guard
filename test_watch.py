@@ -257,6 +257,57 @@ class WatchTests(unittest.TestCase):
         self.assertFalse(WindowsNotifier.send_toast("测试", "内容", tag="latest", group="watch-test"))
         run.assert_not_called()
 
+    @patch("commit_watch.WindowsNotifier.clear_watch")
+    @patch("commit_watch.WindowsNotifier.send_toast")
+    def test_local_commit_mixed_revision_synced_and_unpulled_teammate_still_alerts(self, toast, clear):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "server"
+            wc = Path(tmp) / "checkout"
+            subprocess.run(["svnadmin", "create", str(repo)], check=True)
+            url = repo.as_uri() + "/project"
+
+            def svn(*args):
+                return subprocess.run(["svn", "--non-interactive", "--config-dir", tmp, *args],
+                                      check=True, capture_output=True)
+
+            svn("mkdir", url, "-m", "init", "--username", "me")
+            svn("checkout", url, str(wc))
+            state = Path(tmp) / "states.json"
+            rule = dict(id="watch", url=url, path=str(wc), enabled=True, mode="exclude", authors=["me"])
+            config = dict(commit_watches=[rule])
+
+            w = CommitWatch(state)
+            w.poll(config)
+            self.assertEqual(w.states["watch"]["local"], 1)
+            self.assertEqual(w.states["watch"]["revision"], 1)
+
+            # Local commit bumps file revision to r2 while root dir BASE remains r1 (mixed-revision WC)
+            local_file = wc / "mine.txt"
+            local_file.write_text("v1\n", encoding="utf-8")
+            svn("add", str(local_file))
+            svn("commit", str(wc), "-m", "my local commit", "--username", "me")
+            w.poll(config)
+            self.assertEqual(w.states["watch"]["revision"], 2)
+            self.assertEqual(w.states["watch"]["local"], 2)
+            toast.assert_not_called()
+
+            # Teammate commits r3 remotely; I commit r4 locally without running svn update.
+            # Working copy is still missing r3, so local must NOT advance to r4 and r3 MUST alert.
+            svn("mkdir", url + "/teammate_dir", "-m", "teammate work", "--username", "rock")
+            local_file.write_text("v2\n", encoding="utf-8")
+            svn("commit", str(wc), "-m", "my second commit", "--username", "me")
+            w.poll(config)
+            self.assertEqual(w.states["watch"]["revision"], 4)
+            self.assertEqual(w.states["watch"]["local"], 1)
+            self.assertEqual(toast.call_count, 1)
+            self.assertIn("teammate work", toast.call_args.args[1])
+
+            # After full svn update, local matches remote r4 and clears card
+            svn("update", str(wc))
+            w.poll(config)
+            self.assertEqual(w.states["watch"]["local"], 4)
+            clear.assert_called_once_with(card_key(url))
+
     @patch("notifier.subprocess.run")
     @patch.object(WindowsNotifier, "_update_card", return_value=True)
     def test_working_copy_forwarded_to_card(self, card, run):
