@@ -90,6 +90,74 @@ def _select_release_assets(assets: list) -> tuple[Optional[dict], Optional[dict]
     return zip_asset, sha_asset
 
 
+def _check_github_web_fallback(
+    slug: str,
+    current_version: str,
+    timeout: int = 12,
+) -> dict:
+    """Resolve latest release via github.com redirect + expanded_assets (no API rate limit)."""
+    latest_url = f"https://github.com/{slug}/releases/latest"
+    req = urllib.request.Request(latest_url, headers=_headers("text/html"), method="GET")
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        final_url = resp.geturl() or latest_url
+
+    m = re.search(r"/releases/tag/([^/?#]+)", final_url)
+    if not m:
+        return {
+            "ok": False,
+            "error": f"仓库 {slug} 尚未发布正式 Release，或仓库为私有。",
+            "current_version": current_version,
+            "repo": slug,
+        }
+    tag = urllib.parse.unquote(m.group(1)).strip()
+    latest_ver = tag.lstrip("vV")
+
+    assets: list[dict] = []
+    expanded_url = f"https://github.com/{slug}/releases/expanded_assets/{urllib.parse.quote(tag)}"
+    try:
+        exp_req = urllib.request.Request(expanded_url, headers=_headers("text/html"), method="GET")
+        with urllib.request.urlopen(exp_req, timeout=timeout) as exp_resp:
+            html_body = exp_resp.read().decode("utf-8", errors="ignore")
+        seen: set[str] = set()
+        for rel_href in re.findall(r'href="(/[^"]+/releases/download/[^"]+)"', html_body):
+            full_url = "https://github.com" + rel_href
+            if full_url in seen:
+                continue
+            seen.add(full_url)
+            name = urllib.parse.unquote(rel_href.rsplit("/", 1)[-1])
+            assets.append({"name": name, "size": 0, "browser_download_url": full_url})
+    except Exception:
+        pass
+
+    zip_asset, sha_asset = _select_release_assets(assets)
+    zip_name = str((zip_asset or {}).get("name") or f"SVN-Risk-Guard-{latest_ver}-Windows.zip")
+    zip_url = str(
+        (zip_asset or {}).get("browser_download_url")
+        or f"https://github.com/{slug}/releases/download/{tag}/{zip_name}"
+    )
+    sha_url = str(
+        (sha_asset or {}).get("browser_download_url")
+        or f"https://github.com/{slug}/releases/download/{tag}/{zip_name}.sha256"
+    )
+
+    return {
+        "ok": True,
+        "repo": slug,
+        "current_version": current_version,
+        "latest_version": latest_ver,
+        "tag_name": tag,
+        "has_update": bool(latest_ver and zip_url and is_newer(latest_ver, current_version)),
+        "release_notes": "",
+        "published_at": "",
+        "html_url": final_url,
+        "zip_name": zip_name,
+        "zip_size": int((zip_asset or {}).get("size") or 0),
+        "zip_url": zip_url,
+        "sha256_url": sha_url,
+        "error": "",
+    }
+
+
 def check_github_update(
     repo: str,
     current_version: str = VERSION,
@@ -110,20 +178,31 @@ def check_github_update(
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             payload = json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
+        if exc.code in (403, 429):
+            try:
+                return _check_github_web_fallback(slug, current_version, timeout=timeout)
+            except Exception as fb_exc:
+                return {
+                    "ok": False,
+                    "error": f"GitHub API 限流且网页回退失败：{fb_exc}",
+                    "current_version": current_version,
+                    "repo": slug,
+                }
         if exc.code == 404:
             msg = f"仓库 {slug} 尚未发布正式 Release，或仓库为私有（免费在线更新需设为 Public 仓库）。"
-        elif exc.code == 403:
-            msg = "GitHub API 请求频率受限，请稍后再试。"
         else:
             msg = f"GitHub 接口返回 HTTP {exc.code}"
         return {"ok": False, "error": msg, "current_version": current_version, "repo": slug}
     except Exception as exc:
-        return {
-            "ok": False,
-            "error": f"无法连接 GitHub：{exc}",
-            "current_version": current_version,
-            "repo": slug,
-        }
+        try:
+            return _check_github_web_fallback(slug, current_version, timeout=timeout)
+        except Exception:
+            return {
+                "ok": False,
+                "error": f"无法连接 GitHub：{exc}",
+                "current_version": current_version,
+                "repo": slug,
+            }
 
     tag = str(payload.get("tag_name") or "").strip()
     latest_ver = tag.lstrip("vV") or str(payload.get("name") or "").strip()
