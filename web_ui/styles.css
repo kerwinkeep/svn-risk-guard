@@ -96,7 +96,7 @@ html, body {
   overflow: hidden;
   background: var(--bg-rail);
   color: var(--text-1);
-  font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", -apple-system, sans-serif;
+  font-family: "Segoe UI Variable Text", "Noto Sans SC", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", -apple-system, sans-serif;
   font-size: 13.5px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -480,6 +480,7 @@ input, textarea, pre, code, .selectable {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   background-color: var(--bg-canvas);
   background-image: var(--ambient-bg);
   padding: 26px 32px 36px;
@@ -487,6 +488,8 @@ input, textarea, pre, code, .selectable {
 .page-wrap {
   max-width: 960px;
   margin: 0 auto;
+}
+.page-wrap.page-enter {
   animation: fadeSlide 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 @keyframes fadeSlide {
@@ -760,7 +763,9 @@ input, textarea, pre, code, .selectable {
 /* Segmented Control */
 .segmented {
   display: inline-flex;
+  align-items: center;
   width: 100%;
+  min-height: 39px;
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -1032,6 +1037,7 @@ input, textarea, pre, code, .selectable {
   box-shadow: var(--shadow-modal);
   padding: 5px;
   z-index: 40;
+  outline: none;
 }
 .combo-option {
   display: flex;

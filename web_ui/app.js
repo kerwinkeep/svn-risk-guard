@@ -45,6 +45,10 @@
   const state = {
     page: "overview",
     dirty: false,
+    savedSnapshot: "",
+    preferredThinkingLevel: "",
+    syncedEffortModel: "",
+    syncedEffortBase: "",
     config: null,
     rulesMd: "",
     status: null,
@@ -152,16 +156,41 @@
       .replace(/"/g, "&quot;");
   }
 
+  function stableStringify(val) {
+    if (val === null || typeof val !== "object") return JSON.stringify(val);
+    if (Array.isArray(val)) return "[" + val.map(stableStringify).join(",") + "]";
+    const keys = Object.keys(val).sort();
+    return "{" + keys.map((k) => JSON.stringify(k) + ":" + stableStringify(val[k])).join(",") + "}";
+  }
+
+  function buildStateSnapshot() {
+    return stableStringify({
+      config: state.config || {},
+      rulesMd: String(state.rulesMd || "").replace(/\r\n/g, "\n").trim(),
+    });
+  }
+
+  function captureSavedSnapshot() {
+    state.savedSnapshot = buildStateSnapshot();
+    clearDirty();
+  }
+
+  function syncDirtyState() {
+    const isDirty = Boolean(state.savedSnapshot) && buildStateSnapshot() !== state.savedSnapshot;
+    state.dirty = isDirty;
+    const btn = document.getElementById("btn-dirty-save");
+    if (btn) btn.classList.toggle("hidden", !isDirty);
+    return isDirty;
+  }
+
   function markDirty() {
-    if (!state.dirty) {
-      state.dirty = true;
-      document.getElementById("btn-dirty-save").classList.remove("hidden");
-    }
+    syncDirtyState();
   }
 
   function clearDirty() {
     state.dirty = false;
-    document.getElementById("btn-dirty-save").classList.add("hidden");
+    const btn = document.getElementById("btn-dirty-save");
+    if (btn) btn.classList.add("hidden");
   }
 
   function toast(message, tone = "info", duration = 3400) {
@@ -315,15 +344,10 @@
 
   function renderNav() {
     const list = document.getElementById("nav-list");
-    const watchCount = (state.config?.commit_watches || []).filter((w) => w.enabled).length;
-    const repoCount = state.status?.repo_count ?? state.repos.length;
-    const badges = { watch: watchCount || "", svn: repoCount || "" };
-
     list.innerHTML = NAV_ITEMS.map((item) => `
       <button class="nav-item ${state.page === item.id ? "active" : ""}" data-page="${item.id}">
         ${item.icon}
         <span>${item.label}</span>
-        ${badges[item.id] ? `<span class="nav-badge">${badges[item.id]}</span>` : ""}
       </button>
     `).join("");
 
@@ -333,11 +357,12 @@
   }
 
   function selectPage(pageId) {
+    const changed = state.page !== pageId;
     state.page = pageId;
     const navMeta = NAV_ITEMS.find((n) => n.id === pageId);
     document.getElementById("tb-crumb").textContent = navMeta ? navMeta.label : "";
     renderNav();
-    renderStage();
+    renderStage(changed);
     if (pageId === "system") refreshLogs();
     if (pageId === "notif" || pageId === "overview") refreshReports();
   }
@@ -355,35 +380,104 @@
       }
       return false;
     }
-    clearDirty();
+    state.preferredThinkingLevel = state.config.llm_evaluator?.thinking_level || "";
+    captureSavedSnapshot();
     if (!silent) toast("配置与规则已保存并热重载", "success");
     return true;
   }
 
   // ==================== Model Catalog Sync ====================
+  let effortSyncSeq = 0;
+
   async function syncEffortForModel(modelId) {
+    const seq = ++effortSyncSeq;
     const llm = state.config.llm_evaluator;
+    const targetModel = String(modelId ?? llm.model ?? "").trim();
+    const targetBase = String(llm.api_base ?? "").trim();
+    const preferredEffort = state.preferredThinkingLevel || llm.thinking_level || "";
     const res = await api("/api/models/effort", {
       body: {
-        api_base: llm.api_base,
-        model_id: modelId || llm.model,
-        current_effort: llm.thinking_level || "",
+        api_base: targetBase,
+        model_id: targetModel,
+        current_effort: preferredEffort,
       },
     });
+    if (seq !== effortSyncSeq) return false;
     if (res.ok) {
       state.effortInfo = res.data;
+      state.syncedEffortModel = targetModel;
+      state.syncedEffortBase = targetBase;
       if (res.data.effort_levels.length > 0) {
         llm.thinking_level = res.data.picked_effort;
       } else {
         llm.thinking_level = "";
       }
+      return true;
+    }
+    return false;
+  }
+
+  function bindAiEffortButtons() {
+    const seg = document.getElementById("ai-effort-seg");
+    if (!seg) return;
+    const llm = state.config.llm_evaluator;
+    seg.querySelectorAll(".seg-btn").forEach((b) => {
+      b.onclick = () => {
+        if (llm.thinking_level === b.dataset.effort) return;
+        llm.thinking_level = b.dataset.effort;
+        state.preferredThinkingLevel = llm.thinking_level;
+        seg.querySelectorAll(".seg-btn").forEach((btn) => {
+          btn.classList.toggle("active", btn === b);
+        });
+        syncDirtyState();
+      };
+    });
+  }
+
+  function updateAiEffortSection() {
+    if (state.page !== "ai") return;
+    const llm = state.config.llm_evaluator;
+    const ef = state.effortInfo;
+    const seg = document.getElementById("ai-effort-seg");
+    if (seg) {
+      seg.innerHTML = ef.effort_levels && ef.effort_levels.length
+        ? ef.effort_levels.map((lvl) => `
+            <button class="seg-btn ${llm.thinking_level === lvl ? "active" : ""}" data-effort="${esc(lvl)}">${esc(lvl)}</button>
+          `).join("")
+        : `<div class="seg-empty">当前模型未声明支持 reasoning_effort（请求时自动省略）</div>`;
+      bindAiEffortButtons();
+    }
+    const srcEl = document.getElementById("ai-effort-source");
+    if (srcEl) srcEl.textContent = `来源：${sourceLabel(ef.source)}`;
+    const tempHint = document.getElementById("ai-temp-hint");
+    if (tempHint) {
+      tempHint.textContent = ef.supports_temperature === false
+        ? "该模型在能力目录中标记为不支持 temperature，若服务端拒绝将自动忽略。"
+        : "代码审计建议 0.0 - 0.2 以保持输出稳定；部分推理模型开启思考时会忽略此参数。";
     }
   }
 
-  async function refreshModels(forceRefresh = false, silent = false, cacheOnly = false) {
+  function updateAiCatalogMeta() {
+    if (state.page !== "ai") return;
+    const cat = state.catalog;
+    const metaEl = document.getElementById("ai-model-meta");
+    if (metaEl) {
+      metaEl.textContent = state.fetchingModels
+        ? "正在查询可用模型…"
+        : `已同步 ${cat.models.length} 个模型 · ${sourceLabel(cat.source)}${cat.is_fresh ? "（缓存）" : ""}`;
+    }
+    const btn = document.getElementById("ai-refresh-models");
+    if (btn) {
+      btn.disabled = state.fetchingModels;
+      const ic = btn.querySelector("span");
+      if (ic) ic.classList.toggle("spin", state.fetchingModels);
+    }
+  }
+
+  async function refreshModels(forceRefresh = false, silent = false, cacheOnly = false, isBackgroundInit = false) {
     if (state.fetchingModels) return;
     state.fetchingModels = true;
-    if (state.page === "ai") renderStage();
+    if (state.page === "ai") updateAiCatalogMeta();
 
     const llm = state.config.llm_evaluator;
     try {
@@ -398,7 +492,14 @@
       });
       if (res.ok && res.data.catalog) {
         state.catalog = res.data.catalog;
+        const wasDirty = state.dirty;
         await syncEffortForModel(llm.model);
+        if (isBackgroundInit && !wasDirty) {
+          if (llm.thinking_level) state.preferredThinkingLevel = llm.thinking_level;
+          captureSavedSnapshot();
+        } else {
+          syncDirtyState();
+        }
         if (!silent) {
           if (state.catalog.source !== "fallback") {
             toast(`已同步 ${state.catalog.models.length} 个模型（${sourceLabel(state.catalog.source)}）`, "success");
@@ -409,7 +510,12 @@
       }
     } finally {
       state.fetchingModels = false;
-      if (state.page === "ai" || MODE === "wizard") renderStage();
+      if (state.page === "ai") {
+        updateAiCatalogMeta();
+        updateAiEffortSection();
+      } else if (MODE === "wizard") {
+        renderStage();
+      }
     }
   }
 
@@ -443,12 +549,13 @@
   }
 
   // ==================== Stage Render Router ====================
-  function renderStage() {
+  function renderStage(animate = false) {
     if (MODE === "wizard") {
       renderWizard();
       return;
     }
     const stage = document.getElementById("stage");
+    const prevScroll = animate ? 0 : stage.scrollTop;
     const renderers = {
       overview: renderOverview,
       ai: renderAI,
@@ -459,7 +566,8 @@
       system: renderSystem,
     };
     const fn = renderers[state.page] || renderOverview;
-    stage.innerHTML = `<div class="page-wrap">${fn()}</div>`;
+    stage.innerHTML = `<div class="page-wrap${animate ? " page-enter" : ""}">${fn()}</div>`;
+    stage.scrollTop = prevScroll;
     bindPageEvents();
   }
 
@@ -630,14 +738,14 @@
         <div class="field" style="margin-top:4px;">
           <div class="field-label">
             <span>推理模型</span>
-            <span style="font-size:11.5px;font-weight:500;color:var(--text-3);">
+            <span id="ai-model-meta" style="font-size:11.5px;font-weight:500;color:var(--text-3);">
               ${state.fetchingModels ? "正在查询可用模型…" : `已同步 ${cat.models.length} 个模型 · ${sourceLabel(cat.source)}${cat.is_fresh ? "（缓存）" : ""}`}
             </span>
           </div>
           <div class="input-row">
             <div class="combo-wrap">
               <input id="ai-model" class="input mono" value="${esc(llm.model || "")}" placeholder="输入或选择模型 ID，如 deepseek-flash" autocomplete="off" />
-              <div class="combo-menu hidden" id="ai-model-menu"></div>
+              <div class="combo-menu hidden" id="ai-model-menu" tabindex="-1"></div>
             </div>
             <button class="btn btn-secondary" id="ai-refresh-models" ${state.fetchingModels ? "disabled" : ""}>
               <span class="${state.fetchingModels ? "spin" : ""}" style="display:inline-flex">${ICONS.refresh}</span>
@@ -677,7 +785,7 @@
         <div class="field">
           <div class="field-label">
             <span>思考强度（Reasoning Effort）</span>
-            <span style="font-size:11.5px;font-weight:500;color:var(--text-3);">来源：${sourceLabel(ef.source)}</span>
+            <span id="ai-effort-source" style="font-size:11.5px;font-weight:500;color:var(--text-3);">来源：${sourceLabel(ef.source)}</span>
           </div>
           <div class="segmented" id="ai-effort-seg">
             ${ef.effort_levels && ef.effort_levels.length
@@ -692,7 +800,7 @@
           <div class="field">
             <div class="field-label">采样温度 Temperature（0.0 - 2.0）</div>
             <input id="ai-temp" type="number" step="0.1" min="0" max="2" class="input mono" value="${esc(llm.temperature ?? 0.1)}" />
-            <div class="field-hint">
+            <div class="field-hint" id="ai-temp-hint">
               ${ef.supports_temperature === false
                 ? "该模型在能力目录中标记为不支持 temperature，若服务端拒绝将自动忽略。"
                 : "代码审计建议 0.0 - 0.2 以保持输出稳定；部分推理模型开启思考时会忽略此参数。"}
@@ -722,6 +830,7 @@
   // ==================== Page 3: Commit Watch ====================
   function renderWatch() {
     const rules = state.config.commit_watches || [];
+    const enabledCount = rules.filter((r) => r.enabled).length;
     if (state.selectedWatch >= rules.length) state.selectedWatch = Math.max(0, rules.length - 1);
     const active = rules[state.selectedWatch] || null;
     const st = active ? (state.watchStates[active.id] || {}) : {};
@@ -742,6 +851,7 @@
           <h1 class="page-title">提交提醒</h1>
           <div class="page-sub">只读订阅远端 SVN 提交日志，绑定工作副本后仅提醒本地尚未更新的提交</div>
         </div>
+        ${rules.length ? `<span class="badge ${enabledCount ? "badge-none" : "badge-muted"}">已启用 ${enabledCount} / ${rules.length} 个订阅</span>` : ""}
       </div>
 
       <div class="watch-grid">
@@ -1376,32 +1486,61 @@
       const llm = state.config.llm_evaluator;
       document.getElementById("ai-enabled").onchange = (e) => { llm.enabled = e.target.checked; markDirty(); };
       document.getElementById("ai-full-ctx").onchange = (e) => { llm.full_context_audit = e.target.checked; markDirty(); };
-      document.getElementById("ai-toggle-key").onclick = () => { state.showApiKey = !state.showApiKey; renderStage(); };
 
       const keyEl = document.getElementById("ai-key");
+      document.getElementById("ai-toggle-key").onclick = () => {
+        state.showApiKey = !state.showApiKey;
+        keyEl.type = state.showApiKey ? "text" : "password";
+      };
       keyEl.oninput = () => { llm.api_key = keyEl.value.trim(); markDirty(); };
 
+      const syncPresetHighlight = () => {
+        const curBase = (llm.api_base || "https://api.deepseek.com").replace(/\/+$/, "").toLowerCase();
+        stage.querySelectorAll("[data-preset]").forEach((btn) => {
+          btn.classList.toggle("selected", btn.dataset.preset.toLowerCase() === curBase);
+        });
+      };
+
       const baseEl = document.getElementById("ai-base");
-      baseEl.oninput = () => { llm.api_base = baseEl.value.trim(); markDirty(); };
+      baseEl.oninput = () => { llm.api_base = baseEl.value.trim(); syncPresetHighlight(); markDirty(); };
       baseEl.onchange = () => refreshModels(false, true, false);
 
       stage.querySelectorAll("[data-preset]").forEach((btn) => {
         btn.onclick = async () => {
+          if ((llm.api_base || "").trim() === btn.dataset.preset) return;
           llm.api_base = btn.dataset.preset;
+          baseEl.value = llm.api_base;
+          syncPresetHighlight();
           markDirty();
-          renderStage();
           await refreshModels(false, true, false);
         };
       });
 
       const modelInput = document.getElementById("ai-model");
       const menu = document.getElementById("ai-model-menu");
+      const comboWrap = modelInput.closest(".combo-wrap");
+      const hideModelMenu = () => menu.classList.add("hidden");
+      let skipNextBlur = false;
+
+      const syncModelEffortIfNeeded = async () => {
+        const curModel = (llm.model || "").trim();
+        const curBase = (llm.api_base || "").trim();
+        if (curModel === state.syncedEffortModel && curBase === state.syncedEffortBase) {
+          return;
+        }
+        const ok = await syncEffortForModel(curModel);
+        if (ok) {
+          syncDirtyState();
+          updateAiEffortSection();
+        }
+      };
+
       const showModelMenu = (query = "") => {
         const q = query.trim().toLowerCase();
         const items = state.catalog.models.filter((m) =>
           !q || m.id.toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q)
         );
-        if (!items.length) { menu.classList.add("hidden"); return; }
+        if (!items.length) { hideModelMenu(); return; }
         menu.innerHTML = items.slice(0, 60).map((m) => `
           <div class="combo-option ${m.id === llm.model ? "selected" : ""}" data-mid="${esc(m.id)}">
             <span class="mono">${esc(m.id)}</span>
@@ -1412,25 +1551,64 @@
         menu.querySelectorAll(".combo-option").forEach((opt) => {
           opt.onmousedown = async (ev) => {
             ev.preventDefault();
-            llm.model = opt.dataset.mid;
-            markDirty();
-            menu.classList.add("hidden");
-            await syncEffortForModel(llm.model);
-            renderStage();
+            const picked = opt.dataset.mid;
+            hideModelMenu();
+            modelInput.value = picked;
+            const changed = llm.model !== picked;
+            llm.model = picked;
+            syncDirtyState();
+            if (document.activeElement === modelInput) {
+              skipNextBlur = true;
+              modelInput.blur();
+            } else if (document.activeElement === menu) {
+              menu.blur();
+            }
+            if (changed || picked !== state.syncedEffortModel || (llm.api_base || "").trim() !== state.syncedEffortBase) {
+              await syncModelEffortIfNeeded();
+            }
           };
         });
       };
 
-      modelInput.onfocus = () => showModelMenu("");
+      modelInput.onfocus = () => {
+        skipNextBlur = false;
+        showModelMenu("");
+      };
+      modelInput.onclick = () => {
+        if (menu.classList.contains("hidden")) showModelMenu("");
+      };
+      modelInput.onkeydown = async (e) => {
+        if (e.key === "Escape") {
+          hideModelMenu();
+          skipNextBlur = false;
+          modelInput.blur();
+        } else if (e.key === "Enter") {
+          hideModelMenu();
+          await syncModelEffortIfNeeded();
+        }
+      };
       modelInput.oninput = () => {
         llm.model = modelInput.value.trim();
-        markDirty();
+        syncDirtyState();
         showModelMenu(modelInput.value);
       };
-      modelInput.onblur = async () => {
-        setTimeout(() => menu.classList.add("hidden"), 120);
-        await syncEffortForModel(llm.model);
-        if (state.page === "ai") renderStage();
+      modelInput.onblur = async (ev) => {
+        if (skipNextBlur) {
+          skipNextBlur = false;
+          return;
+        }
+        if (ev.relatedTarget && comboWrap && comboWrap.contains(ev.relatedTarget)) {
+          return;
+        }
+        hideModelMenu();
+        await syncModelEffortIfNeeded();
+      };
+      menu.onblur = async (ev) => {
+        if (ev.relatedTarget && comboWrap && comboWrap.contains(ev.relatedTarget)) {
+          return;
+        }
+        hideModelMenu();
+        await syncModelEffortIfNeeded();
       };
 
       document.getElementById("ai-refresh-models").onclick = () => refreshModels(true, false, false);
@@ -1452,23 +1630,35 @@
         renderStage();
       };
 
-      stage.querySelectorAll("#ai-effort-seg .seg-btn").forEach((b) => {
-        b.onclick = () => {
-          llm.thinking_level = b.dataset.effort;
-          markDirty();
-          renderStage();
-        };
-      });
+      bindAiEffortButtons();
 
-      document.getElementById("ai-temp").onchange = (e) => {
+      const tempEl = document.getElementById("ai-temp");
+      tempEl.oninput = (e) => {
+        const v = parseFloat(e.target.value);
+        if (Number.isFinite(v)) {
+          llm.temperature = Math.max(0, Math.min(2, v));
+          syncDirtyState();
+        }
+      };
+      tempEl.onchange = (e) => {
         const v = parseFloat(e.target.value);
         llm.temperature = Number.isFinite(v) ? Math.max(0, Math.min(2, v)) : 0.1;
-        markDirty();
+        e.target.value = String(llm.temperature);
+        syncDirtyState();
       };
-      document.getElementById("ai-timeout").onchange = (e) => {
+      const timeoutEl = document.getElementById("ai-timeout");
+      timeoutEl.oninput = (e) => {
+        const v = parseInt(e.target.value, 10);
+        if (Number.isFinite(v) && v >= 10) {
+          llm.request_timeout = v;
+          syncDirtyState();
+        }
+      };
+      timeoutEl.onchange = (e) => {
         const v = parseInt(e.target.value, 10);
         llm.request_timeout = Number.isFinite(v) ? Math.max(10, v) : 120;
-        markDirty();
+        e.target.value = String(llm.request_timeout);
+        syncDirtyState();
       };
     }
 
@@ -2112,13 +2302,18 @@
     state.repos = d.repos || [];
     state.reports = d.reports || [];
 
+    state.preferredThinkingLevel = state.config.llm_evaluator?.thinking_level || "";
     await syncEffortForModel(state.config.llm_evaluator?.model);
+    if (state.config.llm_evaluator?.thinking_level) {
+      state.preferredThinkingLevel = state.config.llm_evaluator.thinking_level;
+    }
+    captureSavedSnapshot();
     renderServiceCard();
     renderNav();
-    renderStage();
+    renderStage(true);
 
     if (!state.catalog.is_fresh && state.config.llm_evaluator?.api_key) {
-      refreshModels(false, true, false);
+      refreshModels(false, true, false, true);
     }
 
     if (MODE !== "wizard") {

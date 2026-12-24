@@ -86,23 +86,19 @@ def _run_ui_process(repo_name: str, mode_name: str):
     root.title("SVN Risk Guard · 审计进度")
     root.attributes("-topmost", True)
     root.resizable(False, False)
-    root.configure(bg=BG)
+    root.configure(bg=SURFACE)
 
-    w = ui.px(440, scale)
-    h = ui.px(164, scale)
+    w = ui.px(432, scale)
+    h = ui.px(154, scale)
     sw = root.winfo_screenwidth()
     sh = root.winfo_screenheight()
     x_pos = max(16, sw - w - ui.px(24, scale))
     y_pos = max(16, sh - h - ui.px(64, scale))
     root.geometry(f"{w}x{h}+{x_pos}+{y_pos}")
 
-    wrap = tk.Frame(root, bg=BG, padx=16, pady=14)
-    wrap.pack(fill="both", expand=True)
-
-    outer = tk.Frame(wrap, bg=BORDER)
-    outer.pack(fill="both", expand=True)
-    card = tk.Frame(outer, bg=SURFACE, padx=15, pady=14)
-    card.pack(fill="both", expand=True, padx=1, pady=1)
+    # Unified single rounded surface (DWM rounds the window and draws BORDER cleanly without a nested square box)
+    card = tk.Frame(root, bg=SURFACE, padx=18, pady=15)
+    card.pack(fill="both", expand=True)
 
     top = tk.Frame(card, bg=SURFACE)
     top.pack(fill="x")
@@ -126,22 +122,22 @@ def _run_ui_process(repo_name: str, mode_name: str):
     title_col.pack(side="left", fill="x", expand=True)
 
     tk.Label(
-        title_col, text=repo_name, font=("Microsoft YaHei UI", 10, "bold"),
+        title_col, text=repo_name, font=(ui.UI_FONT, 10, "bold"),
         fg=TEXT1, bg=SURFACE, anchor="w",
     ).pack(anchor="w")
     tk.Label(
-        title_col, text=mode_name, font=("Microsoft YaHei UI", 8),
+        title_col, text=mode_name, font=(ui.UI_FONT, 8),
         fg=EMERALD_LT, bg=SURFACE, anchor="w",
     ).pack(anchor="w")
 
     percent_label = tk.Label(
-        top, text="0%", font=("Consolas", 12, "bold"),
+        top, text="0%", font=(ui.MONO_FONT, 12, "bold"),
         fg=EMERALD_LT, bg=SURFACE,
     )
     percent_label.pack(side="right", anchor="n")
 
     step_label = tk.Label(
-        card, text="正在初始化扫描环境…", font=("Microsoft YaHei UI", 8.5),
+        card, text="正在初始化扫描环境…", font=(ui.UI_FONT, 8.5),
         fg=TEXT2, bg=SURFACE, anchor="w",
     )
     step_label.pack(fill="x", pady=(14, 9))
@@ -206,7 +202,7 @@ def _run_ui_process(repo_name: str, mode_name: str):
 
     threading.Thread(target=_stdin_reader, daemon=True).start()
     root.update_idletasks()
-    ui.apply_window_chrome(root, caption_color=BG, border_color=BORDER)
+    ui.apply_window_chrome(root, caption_color=SURFACE, border_color=BORDER)
     try:
         hwnd = ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id()
         pref = ctypes.c_int(2)

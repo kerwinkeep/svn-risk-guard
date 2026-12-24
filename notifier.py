@@ -33,7 +33,7 @@ class WindowsNotifier:
     _desktop = None
 
     @classmethod
-    def _update_card(cls, action, group, project="", body=""):
+    def _update_card(cls, action, group, project="", body="", working_copy=""):
         # Called serially by the watch loop. Commit text is data, never a command line.
         child = cls._desktop
         try:
@@ -44,7 +44,8 @@ class WindowsNotifier:
                 child = subprocess.Popen([str(exe), "--watch-desktop"], stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, creationflags=subprocess.CREATE_NO_WINDOW)
                 cls._desktop = child
-            packet = b"|".join(base64.b64encode(s.encode("utf8")) for s in (action, group, project, body))
+            fields = (action, group, project, body, working_copy) if working_copy else (action, group, project, body)
+            packet = b"|".join(base64.b64encode(s.encode("utf8")) for s in fields)
             child.stdin.write(packet + b"\n")
             child.stdin.flush()
             reply = []
@@ -92,13 +93,17 @@ class WindowsNotifier:
     @classmethod
     def send_toast(cls, title: str, message: str, report_path: str = None, persistent: bool = False,
                    play_sound: bool = True, tag: str = None, group: str = None,
-                   suppress_popup: bool = False) -> bool:
+                   suppress_popup: bool = False, working_copy: str = None) -> bool:
         safe_tag = cls._sanitize_toast_id(tag)
         safe_group = cls._sanitize_toast_id(group)
         card_visible = False
         if safe_tag == "latest" and safe_group.startswith("watch-"):
             action = "refresh" if suppress_popup else "show"
-            handled = cls._update_card(action, safe_group, title.removesuffix("  ·  SVN 有新提交"), message)
+            project_name = title.removesuffix("  ·  SVN 有新提交")
+            if working_copy:
+                handled = cls._update_card(action, safe_group, project_name, message, working_copy)
+            else:
+                handled = cls._update_card(action, safe_group, project_name, message)
             card_visible = handled and not suppress_popup
             suppress_popup = True
             if action == "show" and not handled:

@@ -210,7 +210,7 @@ class ReportGenerator:
       padding: 32px 20px 56px;
       background: var(--bg-app);
       color: var(--text);
-      font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+      font-family: "Segoe UI Variable Text", "Noto Sans SC", "HarmonyOS Sans SC", "MiSans", "PingFang SC", "Microsoft YaHei UI", -apple-system, sans-serif;
       font-size: 14px;
       line-height: 1.65;
       -webkit-font-smoothing: antialiased;

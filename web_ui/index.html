@@ -19,6 +19,10 @@
         <span class="titlebar-crumb" id="tb-crumb">概览工作台</span>
       </div>
       <div class="titlebar-actions">
+        <button class="tb-pill-btn hidden" id="btn-dirty-save" title="保存未提交的配置变更 (Ctrl+S)">
+          <span class="dot-amber"></span>
+          <span>有未保存修改 · 立即保存</span>
+        </button>
         <button class="tb-update-btn hidden" id="btn-update-pill" title="查看新版本并一键在线升级">
           <span class="dot-emerald"></span>
           <span id="tb-update-text">发现新版本</span>
@@ -28,10 +32,6 @@
             <svg class="ic" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></svg>
           </span>
           <span id="tb-check-text">检查更新</span>
-        </button>
-        <button class="tb-pill-btn hidden" id="btn-dirty-save" title="保存未提交的配置变更 (Ctrl+S)">
-          <span class="dot-amber"></span>
-          <span>有未保存修改 · 立即保存</span>
         </button>
         <button class="tb-icon-btn" id="btn-theme" title="切换浅色 / 深色主题"></button>
         <div class="win-controls" id="win-controls">

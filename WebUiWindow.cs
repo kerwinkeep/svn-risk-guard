@@ -75,6 +75,9 @@ namespace SVNRiskGuard
         private readonly WebView2 webView = new WebView2();
         private readonly JavaScriptSerializer json = new JavaScriptSerializer();
         private Process apiProcess;
+        private Rectangle lastNormalBounds;
+        private bool restoreMaximized;
+        private bool windowReady;
 
         private WebUiWindow(string baseDir, string pythonExe, string mode)
         {
@@ -82,21 +85,40 @@ namespace SVNRiskGuard
             this.pythonExe = pythonExe;
             this.mode = mode;
 
-            using (var g = CreateGraphics())
+            using (var g = Graphics.FromHwnd(IntPtr.Zero))
                 dpiScale = Math.Max(1.0f, Math.Min(2.25f, g.DpiX / 96f));
 
             Text = mode == "wizard" ? WizardTitle : ControlTitle;
             FormBorderStyle = FormBorderStyle.None;
-            StartPosition = FormStartPosition.CenterScreen;
+            StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
             BackColor = Color.FromArgb(11, 13, 17);
             DoubleBuffered = true;
 
-            int w = S(mode == "wizard" ? 720 : 1120);
-            int h = S(mode == "wizard" ? 680 : 730);
+            int minW = S(mode == "wizard" ? 640 : 880);
+            int minH = S(560);
+            MinimumSize = new Size(minW, minH);
+
+            int defaultW = S(mode == "wizard" ? 720 : 1120);
+            int defaultH = S(mode == "wizard" ? 680 : 730);
             var area = Screen.PrimaryScreen.WorkingArea;
-            Width = Math.Min(w, Math.Max(S(700), area.Width - S(48)));
-            Height = Math.Min(h, Math.Max(S(560), area.Height - S(48)));
-            MinimumSize = new Size(S(mode == "wizard" ? 640 : 880), S(560));
+            int w = Math.Min(defaultW, Math.Max(minW, area.Width - S(48)));
+            int h = Math.Min(defaultH, Math.Max(minH, area.Height - S(48)));
+            Rectangle initialBounds = CenterOnArea(area, w, h);
+
+            if (mode == "control")
+            {
+                Rectangle savedBounds;
+                bool savedMax;
+                if (TryLoadWindowState(minW, minH, out savedBounds, out savedMax))
+                {
+                    initialBounds = savedBounds;
+                    restoreMaximized = savedMax;
+                }
+            }
+
+            lastNormalBounds = initialBounds;
+            Bounds = initialBounds;
 
             string icoPath = Path.Combine(baseDir, "app_icon.ico");
             if (File.Exists(icoPath))
@@ -109,10 +131,139 @@ namespace SVNRiskGuard
             Controls.Add(webView);
 
             Load += OnFormLoad;
+            Shown += OnFormShown;
+            LocationChanged += OnBoundsChanged;
+            SizeChanged += OnBoundsChanged;
+            ResizeEnd += OnResizeEnd;
+            FormClosing += OnFormClosing;
             FormClosed += OnFormClosed;
         }
 
         private int S(int px) { return Math.Max(1, (int)Math.Round(px * dpiScale)); }
+
+        private static Rectangle CenterOnArea(Rectangle area, int width, int height)
+        {
+            int w = Math.Min(width, area.Width);
+            int h = Math.Min(height, area.Height);
+            int x = area.Left + Math.Max(0, (area.Width - w) / 2);
+            int y = area.Top + Math.Max(0, (area.Height - h) / 2);
+            return new Rectangle(x, y, w, h);
+        }
+
+        private static string GetWindowStatePath()
+        {
+            return Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "SVN Risk Guard",
+                "window_state.json"
+            );
+        }
+
+        private bool IsTitlebarVisibleOnAnyScreen(Rectangle rect)
+        {
+            var titlebar = new Rectangle(rect.Left, rect.Top, rect.Width, Math.Min(rect.Height, S(44)));
+            int minVisibleW = Math.Min(rect.Width, S(120));
+            int minVisibleH = Math.Min(titlebar.Height, S(28));
+            foreach (var screen in Screen.AllScreens)
+            {
+                var inter = Rectangle.Intersect(screen.WorkingArea, titlebar);
+                if (inter.Width >= minVisibleW && inter.Height >= minVisibleH)
+                    return true;
+            }
+            return false;
+        }
+
+        private bool TryLoadWindowState(int minW, int minH, out Rectangle bounds, out bool maximized)
+        {
+            bounds = Rectangle.Empty;
+            maximized = false;
+            try
+            {
+                string path = GetWindowStatePath();
+                if (!File.Exists(path)) return false;
+                string raw = File.ReadAllText(path, Encoding.UTF8);
+                var data = json.Deserialize<Dictionary<string, object>>(raw);
+                if (data == null || !data.ContainsKey("x") || !data.ContainsKey("y") ||
+                    !data.ContainsKey("width") || !data.ContainsKey("height"))
+                    return false;
+
+                int x = Convert.ToInt32(data["x"]);
+                int y = Convert.ToInt32(data["y"]);
+                int w = Math.Max(minW, Convert.ToInt32(data["width"]));
+                int h = Math.Max(minH, Convert.ToInt32(data["height"]));
+                maximized = data.ContainsKey("maximized") && Convert.ToBoolean(data["maximized"]);
+
+                var candidate = new Rectangle(x, y, w, h);
+                if (!IsTitlebarVisibleOnAnyScreen(candidate))
+                {
+                    var area = Screen.PrimaryScreen.WorkingArea;
+                    bounds = CenterOnArea(area, w, h);
+                    return true;
+                }
+
+                var targetArea = Screen.FromRectangle(candidate).WorkingArea;
+                w = Math.Min(w, targetArea.Width);
+                h = Math.Min(h, targetArea.Height);
+                bounds = new Rectangle(x, y, w, h);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private void SaveWindowState()
+        {
+            if (mode != "control" || !windowReady) return;
+            try
+            {
+                Rectangle normal = WindowState == FormWindowState.Normal ? Bounds : lastNormalBounds;
+                if (normal.Width < MinimumSize.Width || normal.Height < MinimumSize.Height) return;
+
+                string path = GetWindowStatePath();
+                string dir = Path.GetDirectoryName(path);
+                if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+
+                var payload = new Dictionary<string, object>
+                {
+                    { "x", normal.X },
+                    { "y", normal.Y },
+                    { "width", normal.Width },
+                    { "height", normal.Height },
+                    { "maximized", WindowState == FormWindowState.Maximized },
+                };
+                string tmp = path + ".tmp";
+                File.WriteAllText(tmp, json.Serialize(payload), new UTF8Encoding(false));
+                if (File.Exists(path)) File.Delete(path);
+                File.Move(tmp, path);
+            }
+            catch { }
+        }
+
+        private void OnFormShown(object sender, EventArgs e)
+        {
+            if (WindowState == FormWindowState.Normal)
+                lastNormalBounds = Bounds;
+            windowReady = true;
+        }
+
+        private void OnBoundsChanged(object sender, EventArgs e)
+        {
+            if (!windowReady) return;
+            if (WindowState == FormWindowState.Normal && Bounds.Width >= MinimumSize.Width && Bounds.Height >= MinimumSize.Height)
+                lastNormalBounds = Bounds;
+        }
+
+        private void OnResizeEnd(object sender, EventArgs e)
+        {
+            SaveWindowState();
+        }
+
+        private void OnFormClosing(object sender, FormClosingEventArgs e)
+        {
+            SaveWindowState();
+        }
 
         private void ApplyWindowChrome(bool dark)
         {
@@ -130,6 +281,9 @@ namespace SVNRiskGuard
 
         private async void OnFormLoad(object sender, EventArgs e)
         {
+            Bounds = lastNormalBounds;
+            if (restoreMaximized)
+                WindowState = FormWindowState.Maximized;
             ApplyWindowChrome(true);
             try
             {
@@ -253,6 +407,7 @@ namespace SVNRiskGuard
                         WindowState = WindowState == FormWindowState.Maximized
                             ? FormWindowState.Normal
                             : FormWindowState.Maximized;
+                        SaveWindowState();
                         break;
                     case "win_close":
                         Close();

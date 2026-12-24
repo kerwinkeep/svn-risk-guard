@@ -257,3 +257,12 @@ class WatchTests(unittest.TestCase):
         self.assertFalse(WindowsNotifier.send_toast("测试", "内容", tag="latest", group="watch-test"))
         run.assert_not_called()
 
+    @patch("notifier.subprocess.run")
+    @patch.object(WindowsNotifier, "_update_card", return_value=True)
+    def test_working_copy_forwarded_to_card(self, card, run):
+        wc = r"C:\AndroidProjects\DemoRepo"
+        self.assertTrue(WindowsNotifier.send_toast(
+            "DemoRepo  ·  SVN 有新提交", "alice  ·  r42\nfix",
+            tag="latest", group="watch-demo", play_sound=False, working_copy=wc))
+        card.assert_called_once_with("show", "watch-demo", "DemoRepo", "alice  ·  r42\nfix", wc)
+

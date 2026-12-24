@@ -201,7 +201,8 @@ class CommitWatch:
             f"{project}  ·  SVN 有新提交",
             f"{author}  ·  r{rev}\n{body[:120] or '未填写提交说明'}",
             tag="latest", group="watch-" + card_key(rule["url"]), suppress_popup=not popup,
-            play_sound=popup and self.listener.config.get("notifications", {}).get("play_sound", True))
+            play_sound=popup and self.listener.config.get("notifications", {}).get("play_sound", True),
+            working_copy=rule.get("path") or state.get("path"))
         if ok:
             state.update(shown=rev, sent_at=time.time())
             state.pop("needs_popup", None)

@@ -39,9 +39,46 @@ DANGER_HOVER = "#B91C1C"
 DANGER_SOFT = "#241318"
 DANGER_BORDER = "#5A212B"
 
-UI_FONT = "Microsoft YaHei UI"
-LATIN_FONT = "Segoe UI"
-MONO_FONT = "Consolas"
+def _pick_installed_font(candidates, fallback):
+    if sys.platform != "win32":
+        return fallback
+    try:
+        import winreg
+        installed = set()
+        for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
+            try:
+                with winreg.OpenKey(root, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts") as key:
+                    i = 0
+                    while True:
+                        try:
+                            name, _, _ = winreg.EnumValue(key, i)
+                            installed.add(name.lower())
+                            i += 1
+                        except OSError:
+                            break
+            except OSError:
+                continue
+        for cand in candidates:
+            needle = cand.lower()
+            if any(needle in entry for entry in installed):
+                return cand
+    except Exception:
+        pass
+    return fallback
+
+
+UI_FONT = _pick_installed_font(
+    ("Noto Sans SC", "HarmonyOS Sans SC", "MiSans", "Segoe UI Variable Text", "Microsoft YaHei UI"),
+    "Microsoft YaHei UI",
+)
+LATIN_FONT = _pick_installed_font(
+    ("Segoe UI Variable Text", "Segoe UI"),
+    "Segoe UI",
+)
+MONO_FONT = _pick_installed_font(
+    ("Cascadia Mono", "Cascadia Code", "Consolas"),
+    "Consolas",
+)
 
 FONT_BRAND = (LATIN_FONT, 11, "bold")
 FONT_PAGE_TITLE = (UI_FONT, 15, "bold")
