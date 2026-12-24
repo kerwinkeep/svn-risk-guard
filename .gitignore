@@ -1,0 +1,25 @@
+# Local private runtime files (NEVER push to public GitHub)
+config.json
+ai_rules.md
+repo_states.json
+watch_states.json
+audit_queue.sqlite3
+svn_monitor.log
+svn_monitor.pid
+diagnostics-report.md
+.provider_models_cache.json
+.models_dev_cache.json
+manifest.json
+reports/
+dist/
+.update-backup-*/
+__pycache__/
+*.pyc
+SVN Risk Guard.exe
+SVN Risk Guard.new.exe
+SVN_Risk_Guard_Report.html
+SVN_Risk_Guard_AI_Project_Report.pdf
+# Obsolete legacy scripts
+tray_app.py
+start_silent.vbs
+post_commit_hook.bat

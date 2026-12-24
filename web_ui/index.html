@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SVN Risk Guard</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+  <!--__AEGIS_BOOT__-->
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Custom Frameless Titlebar -->
+    <header class="titlebar" id="titlebar">
+      <div class="titlebar-drag" id="drag-region">
+        <img src="/assets/app_icon.png" alt="" class="titlebar-icon" />
+        <span class="titlebar-name">SVN Risk Guard</span>
+        <span class="titlebar-ver" id="tb-version">v4.0.0</span>
+        <span class="titlebar-sep"></span>
+        <span class="titlebar-crumb" id="tb-crumb">概览工作台</span>
+      </div>
+      <div class="titlebar-actions">
+        <button class="tb-update-btn hidden" id="btn-update-pill" title="查看新版本并一键在线升级">
+          <span class="dot-emerald"></span>
+          <span id="tb-update-text">发现新版本</span>
+        </button>
+        <button class="tb-pill-btn hidden" id="btn-dirty-save" title="保存未提交的配置变更 (Ctrl+S)">
+          <span class="dot-amber"></span>
+          <span>有未保存修改 · 立即保存</span>
+        </button>
+        <button class="tb-icon-btn" id="btn-theme" title="切换浅色 / 深色主题"></button>
+        <div class="win-controls" id="win-controls">
+          <button class="win-btn" id="win-min" title="最小化">
+            <svg viewBox="0 0 12 12"><line x1="2" y1="6" x2="10" y2="6" stroke="currentColor" stroke-width="1.2"/></svg>
+          </button>
+          <button class="win-btn" id="win-max" title="最大化 / 还原">
+            <svg viewBox="0 0 12 12"><rect x="2.2" y="2.2" width="7.6" height="7.6" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
+          </button>
+          <button class="win-btn win-close" id="win-close" title="关闭窗口">
+            <svg viewBox="0 0 12 12"><path d="M2.5 2.5L9.5 9.5M9.5 2.5L2.5 9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Shell (Control Center Mode) -->
+    <div class="workspace" id="control-workspace">
+      <aside class="sidebar">
+        <!-- Live Service Status Card -->
+        <div class="svc-card" id="svc-card">
+          <div class="svc-head">
+            <span class="pulse-dot" id="svc-dot"></span>
+            <div class="svc-info">
+              <div class="svc-title" id="svc-title">检测服务中…</div>
+              <div class="svc-meta" id="svc-meta">连接后台守护进程</div>
+            </div>
+          </div>
+          <div class="svc-actions">
+            <button class="btn btn-sm btn-primary flex-1" id="btn-svc-toggle" disabled>检测中</button>
+            <button class="btn btn-sm btn-ghost hidden" id="btn-svc-restart" title="重启后台服务">重启</button>
+          </div>
+        </div>
+
+        <!-- Sidebar Navigation -->
+        <nav class="nav-list" id="nav-list"></nav>
+
+        <!-- Sidebar Footer -->
+        <div class="sidebar-footer">
+          <button class="btn btn-primary btn-block" id="btn-save-main">
+            <svg class="ic" viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
+            <span>保存并热应用</span>
+            <kbd>Ctrl+S</kbd>
+          </button>
+        </div>
+      </aside>
+
+      <!-- Dynamic Stage -->
+      <main class="stage" id="stage"></main>
+    </div>
+
+    <!-- Wizard Shell (Installer Mode) -->
+    <div class="wizard-shell hidden" id="wizard-workspace"></div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-stack" id="toast-stack"></div>
+
+  <!-- Modal Layer -->
+  <div class="modal-backdrop hidden" id="modal-backdrop">
+    <div class="modal-card" id="modal-card"></div>
+  </div>
+
+  <script src="/assets/app.js"></script>
+</body>
+</html>
